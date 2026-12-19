@@ -64,9 +64,6 @@ foreach {logical physical} {CLK_P gt_ref_clk_p CLK_N gt_ref_clk_n} {
 # No FREQ_HZ: the platform's QSFP clock interfaces carry the 100 MHz default, and a
 # fixed 161132812 here can fail v++'s frequency check. ptp_krnl.xdc sets the real period.
 
-if {![llength [ipx::get_bus_interfaces -quiet clk_gt_freerun -of_objects $core]]} {
-    ipx::infer_bus_interface clk_gt_freerun xilinx.com:signal:clock_rtl:1.0 $core
-}
 ipx::associate_bus_interfaces -busif s_axi_control -clock ap_clk $core
 ipx::associate_bus_interfaces -clock ap_clk -reset ap_rst_n $core
 

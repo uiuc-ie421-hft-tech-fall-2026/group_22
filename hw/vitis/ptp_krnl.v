@@ -7,8 +7,8 @@
 // registers through s_axi_control (user-managed kernel: xrt::ip read/write_register,
 // servo at 0x000, frame mailbox at 0x100; the 4 KB window aliases every 1 KB).
 //
-//   ap_clk / ap_rst_n   kernel clock (300 MHz) and reset: the register port
-//   clk_gt_freerun      platform free-running 100 MHz clock: CMAC init_clk
+//   ap_clk / ap_rst_n   kernel clock (300 MHz) and reset: the register port; divided
+//                       by 3 in a BUFGCE_DIV for the CMAC's 100 MHz init/DRP clock
 //   gt_ref_clk          QSFP 161.1328125 MHz reference clock (diff_clock interface)
 //   gt_serial_port      QSFP lanes (gt interface)
 // The connection to a QSFP cage is made by hw/vitis/connectivity_qsfp<N>.cfg; the
@@ -23,7 +23,6 @@ module ptp_krnl #(
 )(
     input  wire        ap_clk,
     input  wire        ap_rst_n,
-    input  wire        clk_gt_freerun,
 
     input  wire        gt_ref_clk_p,
     input  wire        gt_ref_clk_n,
@@ -50,9 +49,19 @@ module ptp_krnl #(
     output wire        s_axi_control_RVALID,
     input  wire        s_axi_control_RREADY
 );
+    // CMAC init/DRP clock: 100 MHz = ap_clk / 3. The CMAC and its GT reset helper were
+    // generated for a 100 MHz free-running clock (their timers count it), and DRP_CLK is
+    // rated to 250 MHz. A separate kernel clock pin did not work: v++ ignored its
+    // [clock] freqHz=100 MHz and tied it to the 300 MHz kernel clock (DRP_CLK pulse-width
+    // violation on hft05). Vivado derives this generated clock automatically.
+    wire init_clk;
+    BUFGCE_DIV #(.BUFGCE_DIVIDE(3)) init_clk_div (
+        .I(ap_clk), .CE(1'b1), .CLR(1'b0), .O(init_clk)
+    );
+
     // Kernel reset into the init_clk domain (async assert, sync release).
     (* ASYNC_REG = "TRUE" *) reg [3:0] init_rst_sync = 4'hF;
-    always @(posedge clk_gt_freerun or negedge ap_rst_n)
+    always @(posedge init_clk or negedge ap_rst_n)
         if (!ap_rst_n) init_rst_sync <= 4'hF;
         else           init_rst_sync <= {init_rst_sync[2:0], 1'b0};
 
@@ -63,7 +72,7 @@ module ptp_krnl #(
         .gt_ref_clk_p(gt_ref_clk_p), .gt_ref_clk_n(gt_ref_clk_n),
         .gt_rxp_in(gt_rxp_in), .gt_rxn_in(gt_rxn_in),
         .gt_txp_out(gt_txp_out), .gt_txn_out(gt_txn_out),
-        .init_clk(clk_gt_freerun), .sys_reset(init_rst_sync[3]),
+        .init_clk(init_clk), .sys_reset(init_rst_sync[3]),
         .gt_loopback(GT_LOOPBACK),
         .s_axil_aclk(ap_clk), .s_axil_aresetn(ap_rst_n),
         .s_axil_awaddr(s_axi_control_AWADDR[9:0]), .s_axil_awvalid(s_axi_control_AWVALID),
