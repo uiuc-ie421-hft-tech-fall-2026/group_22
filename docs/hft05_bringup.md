@@ -52,8 +52,9 @@ cd host && make && cd ..
 host/ptp_host --xclbin hw/vitis/build_qsfp1/ptp.xclbin --info
 ```
 Expect `"PTS2"`, `"PMB1"`, and the clock `tx valid, rx valid`. The link stays **down** until the
-Mellanox side is set (step 4). Later runs use `--no-load` (keep what's on the card) instead of
-`--xclbin`. Reloading resets the kernel, including its clock.
+Mellanox side is set (step 4). Later runs add `--no-load` to keep what's on the card (the
+`--xclbin` file is still needed: XRT reads the kernel's description from it). Reloading resets the
+kernel, including its clock.
 
 ## 4. Mellanox side (needs root: the professor, or sudo for these commands)
 The CMAC has no auto-negotiation and uses RS-FEC:
@@ -61,8 +62,8 @@ The CMAC has no auto-negotiation and uses RS-FEC:
 sudo ethtool -s ens1np0 speed 100000 duplex full autoneg off
 sudo ethtool --set-fec ens1np0 encoding rs
 ethtool ens1np0 | grep -E "Speed|Link detected"      # 100000Mb/s, yes
-host/ptp_host --no-load --info                        # link UP
-host/ptp_host --no-load --selftest                    # a TX timestamp comes back
+host/ptp_host --xclbin hw/vitis/build_qsfp1/ptp.xclbin --no-load --info                        # link UP
+host/ptp_host --xclbin hw/vitis/build_qsfp1/ptp.xclbin --no-load --selftest                    # a TX timestamp comes back
 ```
 
 ## 5. Run PTP
@@ -77,7 +78,7 @@ it has the capabilities: `sudo setcap cap_net_raw,cap_net_admin+ep ./ptp4l`, plu
 
 Terminal 2, the slave:
 ```bash
-mkdir -p ~/logs && host/ptp_host --no-load -o ~/logs -t 600
+mkdir -p ~/logs && host/ptp_host --xclbin hw/vitis/build_qsfp1/ptp.xclbin --no-load -o ~/logs -t 600
 ```
 Expect one `STEP` sample (the FPGA clock jumps to the master's time), then the offset shrinking to
 tens of ns within a minute, with `locked` set and the delay steady. Logs: `~/logs/samples.csv` (one line

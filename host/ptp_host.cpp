@@ -5,7 +5,8 @@
 //   ptp_host --xclbin ptp.xclbin --info          load, print the hardware state, exit
 //   ptp_host --xclbin ptp.xclbin --selftest      send one frame, report its timestamps
 //   ptp_host --xclbin ptp.xclbin [-t 600] [-o logs]   run the slave (Ctrl+C to stop)
-//   --no-load: use the .xclbin already on the card instead of loading one.
+//   --no-load: don't program the card; the --xclbin file must be the one already on it
+//              (XRT still needs the file to find the kernel).
 //
 // Writes <out>/samples.csv (one line per servo sample) and <out>/board.csv
 // (verify/ probe timestamps, the format verify/README.md expects).
@@ -149,7 +150,7 @@ int selftest(const ptp_servo_io &io)
 
 void usage()
 {
-    std::printf("usage: ptp_host (--xclbin FILE | --no-load) [--device BDF|index] [--info | --selftest]\n"
+    std::printf("usage: ptp_host --xclbin FILE [--no-load] [--device BDF|index] [--info | --selftest]\n"
                 "                [-t seconds] [-o out_dir] [--mac 02:00:00:00:00:01] [--domain N]\n");
 }
 
@@ -179,7 +180,7 @@ int main(int argc, char **argv)
         default: usage(); return c == 'h' ? 0 : 2;
         }
     }
-    if (xclbin.empty() && !no_load) { usage(); return 2; }
+    if (xclbin.empty()) { usage(); return 2; }
 
     ptp_client_config cfg{};
     unsigned m[6];
@@ -196,7 +197,19 @@ int main(int argc, char **argv)
     try {
         xrt::device dev = (device.find(':') != std::string::npos) ? xrt::device(device)
                                                                   : xrt::device(unsigned(std::stoul(device)));
-        xrt::uuid uuid = no_load ? dev.get_xclbin_uuid() : dev.load_xclbin(xclbin);
+        // --no-load: register the file (metadata only, no reprogramming), which XRT
+        // needs before it opens the kernel, and check it is what the card holds.
+        xrt::uuid uuid;
+        if (no_load) {
+            uuid = dev.register_xclbin(xrt::xclbin(xclbin));
+            if (uuid != dev.get_xclbin_uuid()) {
+                std::fprintf(stderr, "the card holds a different xclbin than %s: load it without --no-load\n",
+                             xclbin.c_str());
+                return 1;
+            }
+        } else {
+            uuid = dev.load_xclbin(xclbin);
+        }
         ip = std::make_unique<xrt::ip>(dev, uuid, "ptp_krnl");
     } catch (const std::exception &e) {
         std::fprintf(stderr, "XRT: %s\n", e.what());
